@@ -36,7 +36,7 @@ export default function SignInDialog({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!isLoaded || isSubmitting) return;
+    if (!isLoaded || !signIn || isSubmitting) return;
 
     setError("");
     setIsSubmitting(true);
@@ -50,6 +50,10 @@ export default function SignInDialog({
       if (result.status === "complete") {
         if (!result.createdSessionId) {
           setError("Sign in completed but no session was created. Please try again.");
+          return;
+        }
+        if (!setActive) {
+          setError("Authentication is not ready yet. Please try again.");
           return;
         }
         await setActive({ session: result.createdSessionId });
@@ -81,7 +85,7 @@ export default function SignInDialog({
   }
 
   async function handleGoogle() {
-    if (!isLoaded || isOAuthLoading) return;
+    if (!isLoaded || !signIn || isOAuthLoading) return;
     setError("");
     setIsOAuthLoading(true);
     try {

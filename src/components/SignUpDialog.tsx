@@ -43,6 +43,10 @@ export default function SignUpDialog({
       setError("Sign up completed but no session was created. Please sign in.");
       return;
     }
+    if (!setSignUpActive) {
+      setError("Authentication is not ready yet. Please try again.");
+      return;
+    }
     await setSignUpActive({ session: sessionId });
     closeDialog();
     router.refresh();
@@ -50,7 +54,7 @@ export default function SignUpDialog({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!isSignUpLoaded || isSubmitting) return;
+    if (!isSignUpLoaded || !signUp || isSubmitting) return;
 
     setError("");
     setIsSubmitting(true);
@@ -94,7 +98,7 @@ export default function SignUpDialog({
 
   async function handleVerify(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!isSignUpLoaded || isSubmitting) return;
+    if (!isSignUpLoaded || !signUp || isSubmitting) return;
 
     setError("");
     setIsSubmitting(true);
@@ -120,7 +124,7 @@ export default function SignUpDialog({
   }
 
   async function handleGoogle() {
-    if (!isSignInLoaded || !isSignUpLoaded || isOAuthLoading) return;
+    if (!isSignInLoaded || !signIn || isOAuthLoading) return;
     setError("");
     setIsOAuthLoading(true);
     try {
@@ -210,7 +214,7 @@ export default function SignUpDialog({
                 className="h-auto px-0 text-sm"
                 disabled={isSubmitting || !isSignUpLoaded}
                 onClick={async () => {
-                  if (!isSignUpLoaded || isSubmitting) return;
+                  if (!isSignUpLoaded || !signUp || isSubmitting) return;
                   setError("");
                   setIsSubmitting(true);
                   try {
