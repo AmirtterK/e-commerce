@@ -1,9 +1,20 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import clientPromise from "@/lib/mongodb";
+import { ensureUserIndexes } from "@/lib/ensure-indexes";
+import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const limit = rateLimit(`user-sync:${ip}`, 30, 60_000);
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "Retry-After": String(Math.ceil((limit.resetAt - Date.now()) / 1000)) } }
+      );
+    }
+
     const { userId } = await auth();
 
     if (!userId) {
@@ -14,6 +25,7 @@ export async function POST() {
     const email = user?.emailAddresses?.[0]?.emailAddress ?? null;
     const name = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() || null;
 
+    await ensureUserIndexes();
     const client = await clientPromise;
     const db = client.db("Handla");
     const users = db.collection("users");
@@ -30,7 +42,6 @@ export async function POST() {
           cart: [],
         },
         $set: {
-          // Keep profile fields fresh when Clerk data is available.
           ...(email ? { email } : {}),
           ...(name ? { name } : {}),
         },
@@ -38,7 +49,7 @@ export async function POST() {
       { upsert: true }
     );
 
-    return NextResponse.json({ success: true }, { status: 200 });
+    return NextResponse.json({ success: true }, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("POST /api/user failed:", error);
     return NextResponse.json({ error: "Failed to sync user" }, { status: 500 });
