@@ -33,7 +33,7 @@ export function AuthDialogProvider({ children }: { children: ReactNode }) {
       <Dialog open={dialogType !== null} onOpenChange={(open) => !open && closeDialog()}>
         <DialogContent className="max-w-lg p-0 border-none bg-transparent shadow-none">
           <DialogTitle className="sr-only">
-            {dialogType === "signup" ? "Sign Up" : "signin"}
+            {dialogType === "signup" ? "Sign Up" : "Sign In"}
           </DialogTitle>
 
           {dialogType === "signup" ? (

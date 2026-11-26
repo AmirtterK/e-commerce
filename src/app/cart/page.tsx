@@ -12,11 +12,14 @@ import { ExtendedCart } from "@/types/Extendedcart";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ProductCardSkeleton } from "@/components/ProductCardSkeleton";
+import { useAuthDialog } from "@/components/AuthDialogProvider";
 
 export default function Home() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [unauthorized, setUnauthorized] = useState(false);
   const [cart, setCart] = useState<ExtendedCart[] | null>(null);
+  const { openSignIn } = useAuthDialog();
 
   const [selecetdItems, setSelectedItems] = useState<{
     [key: string]: {
@@ -50,14 +53,15 @@ export default function Home() {
     .filter((item) => item.isSelected)
     .reduce((sum, item) => sum + item.quantity, 0);
 
-  const getCart = async (): Promise<CartItem[] | null> => {
+  const getCart = async (): Promise<{ items: CartItem[] | null; unauthorized: boolean }> => {
     try {
       const response = await fetch("/api/cart");
-      if (!response.ok) return null;
-      return await response.json();
+      if (response.status === 401) return { items: null, unauthorized: true };
+      if (!response.ok) return { items: null, unauthorized: false };
+      return { items: await response.json(), unauthorized: false };
     } catch (error) {
-      console.log(error);
-      return null;
+      console.error(error);
+      return { items: null, unauthorized: false };
     }
   };
 
@@ -98,7 +102,12 @@ export default function Home() {
       await deleteFromCart(id);
     } catch (error) {
       console.error("Failed to delete item:", error);
-      const cartList = await getCart();
+      const { items: cartList, unauthorized: isUnauthorized } = await getCart();
+      if (isUnauthorized) {
+        setUnauthorized(true);
+        setCart([]);
+        return;
+      }
       if (cartList) {
         const extendedCart: ExtendedCart[] = await Promise.all(
           cartList.map(async (item) => {
@@ -132,11 +141,19 @@ export default function Home() {
   useEffect(() => {
     const fetchCartWithProducts = async () => {
       setLoading(true);
+      setError("");
+      setUnauthorized(false);
       try {
-        const cartList = await getCart();
+        const { items: cartList, unauthorized: isUnauthorized } = await getCart();
+
+        if (isUnauthorized) {
+          setUnauthorized(true);
+          setCart([]);
+          return;
+        }
 
         if (!cartList) {
-          setError("Product not found");
+          setError("Failed to load cart");
           return;
         }
 
@@ -168,7 +185,7 @@ export default function Home() {
         setCart(extendedCart);
       } catch (err) {
         console.error(err);
-        setError("Failed to load product");
+        setError("Failed to load cart");
       } finally {
         setLoading(false);
       }
@@ -180,6 +197,21 @@ export default function Home() {
   if (loading) {
     return (
       <ProductCardSkeleton/>
+    );
+  }
+
+  if (unauthorized) {
+    return (
+      <div className="mx-auto py-50 flex flex-col justify-center items-center gap-4">
+        <p className="text-lg font-medium">Sign in to view your cart</p>
+        <p className="text-sm text-muted-foreground">Your cart is saved to your account.</p>
+        <div className="flex gap-3">
+          <Button onClick={openSignIn}>Sign In</Button>
+          <Button variant="outline" asChild>
+            <Link href="/">Home</Link>
+          </Button>
+        </div>
+      </div>
     );
   }
 

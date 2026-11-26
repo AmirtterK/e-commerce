@@ -5,22 +5,41 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { useSignIn } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useAuthDialog } from "./AuthDialogProvider";
+
+function getClerkError(error: unknown, fallback: string) {
+  if (typeof error === "object" && error !== null && "errors" in error) {
+    const err = error as {
+      errors?: { longMessage?: string; message?: string }[];
+    };
+    return err.errors?.[0]?.longMessage || err.errors?.[0]?.message || fallback;
+  }
+  return fallback;
+}
 
 export default function SignInDialog({
   onSwitchToSignUp,
 }: {
   onSwitchToSignUp?: () => void;
 }) {
+  const router = useRouter();
+  const { closeDialog } = useAuthDialog();
   const { isLoaded, signIn, setActive } = useSignIn();
 
   const [email, setEmail] = useState("");
   const [pwd, setPwd] = useState("");
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isOAuthLoading, setIsOAuthLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!isLoaded) return;
+    if (!isLoaded || isSubmitting) return;
+
+    setError("");
+    setIsSubmitting(true);
 
     try {
       const result = await signIn.create({
@@ -29,25 +48,52 @@ export default function SignInDialog({
       });
 
       if (result.status === "complete") {
+        if (!result.createdSessionId) {
+          setError("Sign in completed but no session was created. Please try again.");
+          return;
+        }
         await setActive({ session: result.createdSessionId });
-      } else {
-        console.log("Sign in incomplete:", result);
-      }
-    } catch (error: unknown) {
-      let errorMessage = "Invalid email or password";
-
-      if (typeof error === "object" && error !== null && "errors" in error) {
-        const err = error as {
-          errors?: { longMessage?: string; message?: string }[];
-        };
-        errorMessage =
-          err.errors?.[0]?.longMessage ||
-          err.errors?.[0]?.message ||
-          errorMessage;
+        closeDialog();
+        router.refresh();
+        return;
       }
 
-      setError(errorMessage);
-      console.error("Clerk error:", JSON.stringify(error, null, 2));
+      if (
+        result.status === "needs_second_factor" ||
+        result.status === "needs_first_factor" ||
+        result.status === "needs_new_password"
+      ) {
+        setError(
+          "Additional authentication steps are required for this account. Please use the standard Clerk sign-in flow or contact support."
+        );
+        console.warn("Sign in requires additional steps:", result.status, result);
+        return;
+      }
+
+      setError("Sign in could not be completed. Please try again.");
+      console.warn("Sign in incomplete:", result.status, result);
+    } catch (err: unknown) {
+      setError(getClerkError(err, "Invalid email or password"));
+      console.error("Clerk sign in error:", err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleGoogle() {
+    if (!isLoaded || isOAuthLoading) return;
+    setError("");
+    setIsOAuthLoading(true);
+    try {
+      await signIn.authenticateWithRedirect({
+        strategy: "oauth_google",
+        redirectUrl: "/sso-callback",
+        redirectUrlComplete: "/",
+      });
+    } catch (err: unknown) {
+      setError(getClerkError(err, "Google sign in failed. Please try again."));
+      setIsOAuthLoading(false);
+      console.error("Clerk Google OAuth error:", err);
     }
   }
 
@@ -59,62 +105,72 @@ export default function SignInDialog({
       <div className="bg-background -m-px rounded-[calc(var(--radius)+.125rem)] border p-8 pb-6">
         <div className="text-center">
           <Link href="/" aria-label="go home" className="mx-auto block w-fit">
-            <img src="/logo.png" alt="" className="size-10" />
+            <img src="/logo.png" alt="Handla logo" className="size-10" />
           </Link>
-          <h1 className="mb-1 mt-4 text-xl font-semibold">
-            Sign In to Handla
-          </h1>
+          <h1 className="mb-1 mt-4 text-xl font-semibold">Sign In to Handla</h1>
           <p className="text-sm">Welcome back! Sign in to continue</p>
         </div>
 
         <div className="mt-6 space-y-6">
           <div className="space-y-2">
-            <Label htmlFor="email" className="block text-sm">
+            <Label htmlFor="signin-email" className="block text-sm">
               Email
             </Label>
             <Input
               type="email"
               required
-              name="email"
-              id="email"
+              id="signin-email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              disabled={isSubmitting || isOAuthLoading}
+              autoComplete="email"
             />
           </div>
 
           <div className="space-y-0.5">
             <div className="flex items-center justify-between">
-              <Label htmlFor="pwd" className="text-sm">
+              <Label htmlFor="signin-password" className="text-sm">
                 Password
               </Label>
-              <Button asChild variant="link" size="sm">
-                <Link href="#" className="text-sm">
-                  Forgot your Password?
-                </Link>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="text-sm px-0"
+                onClick={() =>
+                  setError(
+                    "Password reset is not available in this dialog yet. Please use the account recovery option configured in Clerk."
+                  )
+                }
+              >
+                Forgot your Password?
               </Button>
             </div>
             <Input
               type="password"
               required
-              name="pwd"
-              id="pwd"
+              id="signin-password"
               value={pwd}
               onChange={(e) => setPwd(e.target.value)}
+              disabled={isSubmitting || isOAuthLoading}
+              autoComplete="current-password"
             />
           </div>
 
           {error && <p className="text-red-500 text-sm">{error}</p>}
 
-          <Button className="w-full cursor-pointer" type="submit">
-            Sign In
+          <Button
+            className="w-full cursor-pointer"
+            type="submit"
+            disabled={isSubmitting || isOAuthLoading}
+          >
+            {isSubmitting ? "Signing in..." : "Sign In"}
           </Button>
         </div>
 
         <div className="my-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
           <hr className="border-dashed" />
-          <span className="text-muted-foreground text-xs">
-            Or continue with
-          </span>
+          <span className="text-muted-foreground text-xs">Or continue with</span>
           <hr className="border-dashed" />
         </div>
 
@@ -123,14 +179,8 @@ export default function SignInDialog({
             className="cursor-pointer"
             type="button"
             variant="outline"
-            onClick={() => {
-              if (!isLoaded) return;
-              signIn.authenticateWithRedirect({
-                strategy: "oauth_google",
-                redirectUrl: window.location.pathname,
-                redirectUrlComplete: "/",
-              });
-            }}
+            disabled={isSubmitting || isOAuthLoading}
+            onClick={handleGoogle}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -155,7 +205,7 @@ export default function SignInDialog({
                 d="M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0C79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251"
               />
             </svg>
-            <span>Google</span>
+            <span>{isOAuthLoading ? "Redirecting..." : "Google"}</span>
           </Button>
         </div>
       </div>
@@ -168,6 +218,7 @@ export default function SignInDialog({
             className="px-2 cursor-pointer"
             type="button"
             onClick={onSwitchToSignUp}
+            disabled={isSubmitting || isOAuthLoading}
           >
             Create account
           </Button>
